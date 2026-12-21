@@ -79,6 +79,17 @@ def prefixlen_to_mask(prefixlen):
     return str(netaddr.IPNetwork(addr).netmask)
 
 
+def _destination_port_clause(dstport):
+    """Turn a port such as 443 into the suffix ' eq 443'."""
+    if dstport is None:
+        return ''
+    if isinstance(dstport, bool) or not isinstance(dstport, int):
+        raise TypeError('dstport must be an integer or None')
+    if not 0 <= dstport <= 65535:
+        raise ValueError('dstport must be between 0 and 65535')
+    return ' eq %d' % dstport
+
+
 class Acls(EntityCollection):
 
     def __init__(self, node, *args, **kwargs):
@@ -272,8 +283,7 @@ class ExtendedAcls(EntityCollection):
         cmds.append('no %s' % seqno)
         entry = '%s %s %s %s/%s %s/%s' % (seqno, action, protocol, srcaddr,
                                           srcprefixlen, dstaddr, dstprefixlen)
-        if dstport is not None:
-            entry += ' eq %d' % dstport
+        entry += _destination_port_clause(dstport)
         if log:
             entry += ' log'
         cmds.append(entry)
@@ -285,8 +295,7 @@ class ExtendedAcls(EntityCollection):
         cmds = ['ip access-list %s' % name]
         entry = '%s %s %s/%s %s/%s' % (action, protocol, srcaddr,
                                        srcprefixlen, dstaddr, dstprefixlen)
-        if dstport is not None:
-            entry += ' eq %d' % dstport
+        entry += _destination_port_clause(dstport)
         if seqno is not None:
             entry = '%s %s' % (seqno, entry)
         if log:

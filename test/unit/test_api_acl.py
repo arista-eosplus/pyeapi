@@ -122,6 +122,38 @@ class TestApiAcls(EapiConfigUnitTest):
         with self.assertRaises(AttributeError):
             self.instance.nonmethod('test', '10')
 
+    def test_add_extended_entry_with_dstport(self):
+        for dstport in (0, 443, 65535):
+            with self.subTest(dstport=dstport):
+                cmds = ['ip access-list exttest',
+                        '30 permit tcp 0.0.0.0/32 1.1.1.1/32 eq %d log' % dstport,
+                        'exit']
+                func = function('add_entry', 'exttest', 'permit', 'tcp',
+                                '0.0.0.0', '32', '1.1.1.1', '32', True, 30,
+                                dstport=dstport)
+                self.eapi_positive_config_test(func, cmds)
+
+    def test_update_extended_entry_with_dstport(self):
+        cmds = ['ip access-list exttest', 'no 10',
+                '10 permit tcp 0.0.0.0/32 1.1.1.1/32 eq 443 log', 'exit']
+        func = function('update_entry', 'exttest', '10', 'permit', 'tcp',
+                        '0.0.0.0', '32', '1.1.1.1', '32', True, dstport=443)
+        self.eapi_positive_config_test(func, cmds)
+
+    def test_extended_entry_rejects_invalid_dstport(self):
+        entry = ('permit', 'tcp', '0.0.0.0', '32', '1.1.1.1', '32')
+        methods = (('add_entry', ('exttest',) + entry),
+                   ('update_entry', ('exttest', '10') + entry))
+        invalid_ports = ((443.9, TypeError), ('443', TypeError),
+                         (True, TypeError), (-1, ValueError),
+                         (65536, ValueError))
+        for method, args in methods:
+            for dstport, exc in invalid_ports:
+                with self.subTest(method=method, dstport=dstport):
+                    func = function(method, *args, dstport=dstport)
+                    self.eapi_exception_config_test(func, exc)
+                    self.mock_config.assert_not_called()
+
 
 class TestApiStandardAcls(EapiConfigUnitTest):
 
