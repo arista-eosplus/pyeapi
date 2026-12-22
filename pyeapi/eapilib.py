@@ -258,11 +258,16 @@ class HTTPSCertConnection(HTTPSConnection):
         # and verify_mode=CERT_REQUIRED.
         # When no CA file is provided disable server-certificate verification
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        # Some Python 3.8/3.9 builds with older OpenSSL lack minimum_version.
+        if not hasattr(type(context), 'minimum_version'):
+            context.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+        elif context.minimum_version < ssl.TLSVersion.TLSv1_2:
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(certfile=self.cert_file, keyfile=self.key_file)
         if self.ca_file:
             # Server certificate verification enabled, below settings are
             # defaults: (check_hostname=True, verify_mode=CERT_REQUIRED)
-            context.load_verify_locations(ca_certs=self.ca_file)
+            context.load_verify_locations(cafile=self.ca_file)
         else:
             # No CA file supplied: disable server certificate verification.
             # check_hostname must be cleared before verify_mode can be set

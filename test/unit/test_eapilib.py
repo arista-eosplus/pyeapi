@@ -380,6 +380,41 @@ class TestHTTPSCertConnection(unittest.TestCase):
             'Actual calls: %s' % mock_ssl_context_cls.call_args_list
         )
 
+    def test_connect_enforces_tls_1_2_minimum(self):
+        class ContextWithMinimumVersion(Mock):
+            minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+
+        conn = pyeapi.eapilib.HTTPSCertConnection(
+            path='/command-api',
+            host='switch1',
+            port=443,
+            key_file='/path/to/client.key',
+            cert_file='/path/to/client.crt',
+            ca_file=None,
+        )
+        cases = (
+            (ssl.TLSVersion.TLSv1_1, ssl.TLSVersion.TLSv1_2),
+            (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3),
+        )
+        with patch('pyeapi.eapilib.socket.create_connection'), patch(
+                'pyeapi.eapilib.ssl.SSLContext') as context_factory:
+            for initial, expected in cases:
+                with self.subTest(minimum_version=initial):
+                    context = ContextWithMinimumVersion()
+                    context.minimum_version = initial
+                    context_factory.return_value = context
+                    conn.connect()
+                    self.assertEqual(context.minimum_version, expected)
+
+            with self.subTest(context='older OpenSSL'):
+                context = Mock(options=ssl.OP_NO_SSLv3)
+                context_factory.return_value = context
+                conn.connect()
+                self.assertEqual(
+                    context.options,
+                    ssl.OP_NO_SSLv3 | ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1,
+                )
+
     @patch('pyeapi.eapilib.ssl.SSLContext')
     @patch('pyeapi.eapilib.socket.create_connection')
     def test_connect_loads_cert_chain(self, mock_create_conn,
@@ -449,7 +484,8 @@ class TestHTTPSCertConnection(unittest.TestCase):
         """
         mock_sock = Mock()
         mock_create_conn.return_value = mock_sock
-        mock_context = MagicMock()
+        mock_context = MagicMock(check_hostname=True,
+                                 verify_mode=ssl.CERT_REQUIRED)
         mock_ssl_context_cls.return_value = mock_context
         mock_context.wrap_socket.return_value = Mock()
 
@@ -466,18 +502,10 @@ class TestHTTPSCertConnection(unittest.TestCase):
 
         # load_verify_locations must be called with the CA file
         mock_context.load_verify_locations.assert_called_once_with(
-            ca_certs='/path/to/ca.crt'
+            cafile='/path/to/ca.crt'
         )
-        # When ca_file is set, check_hostname must NOT be set to False and
-        # verify_mode must NOT be set to CERT_NONE.
-        # We verify this by inspecting the mock's recorded attribute writes.
-        # MagicMock stores attribute assignments in _mock_children / mock_calls;
-        # the simplest reliable check is that check_hostname was never assigned
-        # False and verify_mode was never assigned CERT_NONE.
-        for mc in mock_context.mock_calls:
-            mc_str = str(mc)
-            self.assertNotIn('check_hostname = False', mc_str)
-            self.assertNotIn('verify_mode = 0', mc_str)   # ssl.CERT_NONE == 0
+        self.assertTrue(mock_context.check_hostname)
+        self.assertEqual(mock_context.verify_mode, ssl.CERT_REQUIRED)
 
     @patch('pyeapi.eapilib.ssl.SSLContext')
     @patch('pyeapi.eapilib.socket.create_connection')
