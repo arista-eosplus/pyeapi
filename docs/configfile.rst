@@ -24,11 +24,11 @@ The following configuration options are available for defining node entries:
 :host: The IP address or FQDN of the remote device.  If the host
   parameter is omitted then the connection name is used
 
-:username: The eAPI username to use for authentication (only required for
-  http or https connections)
+:username: The eAPI username for ``http``, ``https``, ``http_session`` and
+  ``https_session`` authentication.
 
-:password: The eAPI password to use for authentication (only required for
-  http or https connections)
+:password: The eAPI password for ``http``, ``https``, ``http_session`` and
+  ``https_session`` authentication.
 
 :enablepwd: The enable mode password if required by the destination node
 
@@ -236,16 +236,26 @@ Behaviour to be aware of:
 * The login is deferred until the first command is sent, as with the other
   transports. A rejected login or an unreachable device raises
   ``ConnectionError`` from that first command, not from ``pyeapi.connect()``.
-* Both a username and a password are required. A missing one raises
-  ``ValueError`` when the connection is created.
+* A session connection raises ``ValueError`` if the username or password is
+  ``None``. When omitted from ``pyeapi.connect()``, they default to ``admin``
+  and an empty password.
+* Calling ``authentication(username, password)`` on a session connection
+  replaces the stored credentials and clears the cookie. The next command
+  logs in with the new credentials.
 * When the session expires, eAPI answers with HTTP 401. pyeapi then logs in
   again with the stored credentials and retries the request once. If the retry
   is also rejected, ``UnauthorizedError`` (a subclass of ``ConnectionError``) is
-  raised.
+  raised. The next command starts with a fresh login.
 * EOS shares one session among clients on the same host that use the same
   credentials, and the session timeout counts from login, not from the last
   request. In both cases pyeapi logs in again automatically when the session
   ends.
+
+NAPALM 5.2.0 sends ``show version`` inside ``EOSDriver.open()``. With lazy
+session login, a pyeapi ``ConnectionError`` from that command propagates
+through ``open()``. NAPALM versions containing the fix in PR #2332 convert
+that error to NAPALM's ``ConnectionException``.
+See `NAPALM PR #2332 <https://github.com/napalm-automation/napalm/pull/2332>`_.
 
 *******************
 The DEFAULT Section

@@ -755,20 +755,27 @@ class SessionApiConnection(object):
         if not cookie:
             raise ConnectionError(str(self), 'eAPI login succeeded but no '
                                   'session cookie was returned')
+        # Set-Cookie values "a=1; Path=/" and "b=2; HttpOnly"
+        # become the Cookie header value "a=1; b=2".
         cookie_header = "; ".join(f"{name}={morsel.coded_value}"
                                   for name, morsel in cookie.items())
         self._auth = ("Cookie", cookie_header)
 
     def send(self, data):
-        if self._auth is None:
-            self._login()
-            return super(SessionApiConnection, self).send(data)
+        if self._auth is not None:
+            try:
+                return super(SessionApiConnection, self).send(data)
+            except UnauthorizedError:
+                self._auth = None
+                _LOGGER.debug('eAPI session rejected, logging in again')
+
+        self._login()
         try:
             return super(SessionApiConnection, self).send(data)
         except UnauthorizedError:
-            _LOGGER.debug('eAPI session rejected, logging in again')
-            self._login()
-            return super(SessionApiConnection, self).send(data)
+            # Log in on the next request if EOS rejects this fresh cookie.
+            self._auth = None
+            raise
 
     def _post_session_endpoint(self, path, body):
         encoded_body = body.encode()
